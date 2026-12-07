@@ -1,0 +1,8 @@
+{
+  "name": "SmartStudyHub",
+  "description": "SmartStudyHub - Universal AI Study Companion & Productivity Suite",
+  "requestFramePermissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

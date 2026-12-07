@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ChatImageAttachment, ChatMessage, ChatResponse } from './aiService';
 import { getSortedProviderSequence } from './aiProviderHealthService';
@@ -474,8 +475,10 @@ export async function executeMultiProviderCascade(params: {
     openRouterMessages.push({ role: 'user', content: newPrompt });
   }
 
-  // ── 0. Serverless Backend Proxy (if explicitly configured via EXPO_PUBLIC_AI_PROXY_URL) ──
-  const BACKEND_PROXY_URL = process.env.EXPO_PUBLIC_AI_PROXY_URL;
+  // ── 0. Serverless Backend Proxy (explicit env override or same-origin /api/chat on web) ──
+  const BACKEND_PROXY_URL =
+    process.env.EXPO_PUBLIC_AI_PROXY_URL ||
+    (Platform.OS === 'web' ? '/api/chat' : undefined);
   if (BACKEND_PROXY_URL) {
     try {
       const proxyRes = await fetchWithTimeout(

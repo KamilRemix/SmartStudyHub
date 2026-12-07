@@ -4,13 +4,22 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'APK build variant'
+        required: false
+        type: choice
+        default: release
+        options:
+          - release
+          - debug
 
 permissions:
   contents: write
 
 jobs:
   build-expo-apk:
-    name: "Build Expo Android Release APK (SmartStudyHub)"
+    name: "Build Expo Android APK (SmartStudyHub)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -19,71 +28,115 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mobile-expo/package-lock.json
 
-      - name: Setup Java JDK
+      - name: Setup Java JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platforms & Build Tools
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.1.12297006" \
+            "cmake;3.22.1"
 
       - name: Setup Gradle Cache
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
 
-      - name: Accept Android SDK Licenses
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || yes | sdkmanager --licenses || true
-
       - name: Install Mobile Dependencies
-        run: |
-          cd mobile-expo
-          npm ci || npm install
+        working-directory: mobile-expo
+        run: npm ci --legacy-peer-deps || npm install --legacy-peer-deps
 
-      - name: Setup Release Keystore
+      - name: Typecheck Expo App
+        working-directory: mobile-expo
+        run: npm run typecheck
+
+      - name: Setup Android Keystores
         run: |
+          if [ ! -f mobile-expo/android/app/debug.keystore ]; then
+            keytool -genkeypair -v -storetype PKCS12 \
+              -keystore mobile-expo/android/app/debug.keystore \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
           if [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > mobile-expo/android/app/smartstudyhub-release.keystore
-            echo "Loaded keystore from secret"
-          else
-            echo "Using committed smartstudyhub-release.keystore"
+            echo "Loaded release keystore from secret"
+          elif [ ! -f mobile-expo/android/app/smartstudyhub-release.keystore ]; then
+            keytool -genkeypair -v -storetype PKCS12 \
+              -keystore mobile-expo/android/app/smartstudyhub-release.keystore \
+              -alias smartstudyhub \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass smartstudyhub -keypass smartstudyhub \
+              -dname "CN=SmartStudyHub, OU=Mobile, O=SmartStudyHub, L=San Francisco, ST=CA, C=US"
           fi
-          ls -la mobile-expo/android/app/smartstudyhub-release.keystore
 
-      - name: Build Android Release APK
+      - name: Build Android APK
         env:
           EXPO_PUBLIC_GEMINI_API_KEY: ${{ secrets.REACT_APP_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
           REACT_APP_GEMINI_API_KEY: ${{ secrets.REACT_APP_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
         run: |
           cd mobile-expo/android
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m" -Dkotlin.daemon.jvm.options="-Xmx1024m"
-
-      - name: Verify Signed APK
-        run: |
-          APK_PATH=$(find mobile-expo/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          echo "Found APK at: $APK_PATH"
-          APKSIGNER=$(find $ANDROID_HOME/build-tools -name apksigner | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then
-            $APKSIGNER verify --verbose "$APK_PATH" || true
+          VARIANT="${{ inputs.build_type || 'release' }}"
+          if [ "$VARIANT" = "debug" ]; then
+            ./gradlew assembleDebug --no-daemon \
+              -PreactNativeArchitectures=arm64-v8a \
+              -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m" \
+              -Dkotlin.daemon.jvm.options="-Xmx1024m"
+          else
+            ./gradlew assembleRelease --no-daemon \
+              -PreactNativeArchitectures=arm64-v8a \
+              -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=768m" \
+              -Dkotlin.daemon.jvm.options="-Xmx1024m"
           fi
 
-      - name: Prepare APK Output (SmartStudyHub.apk)
+      - name: Prepare & Verify SmartStudyHub.apk
         run: |
-          APK_PATH=$(find mobile-expo/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK_PATH" "SmartStudyHub.apk"
-          ls -lh SmartStudyHub.apk
+          VARIANT="${{ inputs.build_type || 'release' }}"
+          APK_PATH=$(find "mobile-expo/android/app/build/outputs/apk/${VARIANT}" -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "No APK found in mobile-expo/android/app/build/outputs/apk/${VARIANT}"
+            exit 1
+          fi
+          echo "Found APK at: $APK_PATH"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            $APKSIGNER verify --verbose "$APK_PATH"
+          fi
+          mkdir -p build_artifacts
+          rm -f build_artifacts/*.apk
+          cp -f "$APK_PATH" "build_artifacts/SmartStudyHub.apk"
+          ls -lh build_artifacts/SmartStudyHub.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SmartStudyHub
-          path: SmartStudyHub.apk
+          path: build_artifacts/SmartStudyHub.apk
+          if-no-files-found: error
           retention-days: 14
 
       - name: Publish SmartStudyHub.apk to GitHub Release
+        if: github.ref == 'refs/heads/main' && inputs.build_type != 'debug'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v1.4.0 SmartStudyHub.apk --clobber
+          gh release upload v1.4.1 build_artifacts/SmartStudyHub.apk --clobber \
+            || gh release create v1.4.1 build_artifacts/SmartStudyHub.apk --title "SmartStudyHub v1.4.1" --notes "SmartStudyHub Android APK" \
+            || true

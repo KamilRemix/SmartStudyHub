@@ -15,12 +15,15 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      - name: Build web app
+      - name: Install Mobile Expo Dependencies
+        run: npm --prefix mobile-expo ci --legacy-peer-deps || npm --prefix mobile-expo install --legacy-peer-deps
+
+      - name: Build Expo Web App
         env:
-          REACT_APP_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: node build-web.js
+          EXPO_PUBLIC_GEMINI_API_KEY: ${{ secrets.REACT_APP_GEMINI_API_KEY || secrets.GEMINI_API_KEY }}
+        run: npm --prefix mobile-expo run build:web
 
       - name: Deploy to Firebase Hosting
         uses: FirebaseExtended/action-hosting-deploy@v0

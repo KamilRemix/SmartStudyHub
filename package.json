@@ -1,48 +1,21 @@
 {
   "name": "smartstudyhub",
-  "version": "1.0.0",
+  "version": "1.4.1",
   "description": "SmartStudyHub - Universal AI Study Companion & Productivity Suite",
   "author": "KamilRemix",
-  "main": "main.js",
+  "main": "server.js",
   "scripts": {
-    "start": "electron .",
-    "build": "electron-builder --win",
-    "build:web": "node build-web.js",
-    "build:apk": "npm run build:web && npx cap sync android",
-    "sign:exe": "powershell -ExecutionPolicy Bypass -File ./scripts/Sign-Executable.ps1"
-  },
-  "build": {
-    "appId": "com.kamil.smartstudy",
-    "productName": "SmartStudyHub",
-    "nodeGypRebuild": false,
-    "asar": true,
-    "icon": "favicon.ico",
-    "directories": {
-      "output": "dist-exe"
-    },
-    "win": {
-      "icon": "favicon.ico",
-      "target": [
-        "nsis"
-      ]
-    },
-    "nsis": {
-      "oneClick": true,
-      "allowToChangeInstallationDirectory": false
-    }
-  },
-  "devDependencies": {
-    "electron": "^43.2.0",
-    "electron-builder": "^26.15.3"
+    "dev": "node server.js",
+    "build": "npm --prefix mobile-expo run build:web",
+    "build:web": "npm --prefix mobile-expo run build:web",
+    "build:apk": "cd mobile-expo/android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a",
+    "start": "node server.js",
+    "lint": "npm --prefix mobile-expo run typecheck",
+    "typecheck": "npm --prefix mobile-expo run typecheck",
+    "test": "npm --prefix mobile-expo test"
   },
   "dependencies": {
-    "@capacitor-firebase/authentication": "^8.3.0",
-    "@capacitor/android": "^8.5.0",
-    "@capacitor/app": "^8.1.1",
-    "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^8.5.0",
-    "@capacitor/core": "^8.5.0",
-    "@capacitor/local-notifications": "^8.2.1",
-    "@capacitor/splash-screen": "^8.0.2"
-  }
+    "express": "^5.3.0"
+  },
+  "devDependencies": {}
 }

@@ -11,7 +11,7 @@ import { getFirestore, Firestore } from 'firebase/firestore';
 import { getDatabase, Database } from 'firebase/database';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyDSgNxVrCXDGIrA-yZzAAYuWKtC13BmJLY',
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || 'AIzaSyDSgNxVrCXDGIrA-yZzAAYuWKtC13BmJLY',
   authDomain: 'studio-9933447149-80d6a.firebaseapp.com',
   databaseURL: 'https://studio-9933447149-80d6a-default-rtdb.firebaseio.com',
   projectId: 'studio-9933447149-80d6a',
